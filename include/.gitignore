@@ -1,0 +1,12 @@
+
+# Ignore generated build files
+/build/
+
+# Ignore compiled C++ files
+*.exe
+*.o
+*.obj
+
+# Ignore temporary files
+*.tmp
+*.log
