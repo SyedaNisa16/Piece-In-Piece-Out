@@ -9,7 +9,7 @@ int main(){
     while(!WindowShouldClose()){
         BeginDrawing();
         ClearBackground(WHITE);
-        DrawText("Happiest Birthday Rubas Mustafa", 0, 0, 50, PURPLE);
+        DrawText("Happy Birthday Rubas", 0, 0, 50, PURPLE);
         
 
         EndDrawing();
