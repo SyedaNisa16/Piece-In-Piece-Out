@@ -1,0 +1,31 @@
+{
+    "configurations": [
+        {
+            "name": "Cross Platform",
+            "includePath": [
+                "${workspaceFolder}/**"
+            ],
+            "defines": [],
+            "cStandard": "c11",
+            "cppStandard": "c++17",
+            "windows": {
+                "compilerPath": "C:/raylib/w64devkit/bin/g++.exe",
+                "includePath": [
+                    "${workspaceFolder}/**",
+                    "C:/raylib/raylib/src"
+                ],
+                "intelliSenseMode": "windows-gcc-x64"
+            },
+            "osx": {
+                "compilerPath": "/usr/bin/clang++",
+                "includePath": [
+                    "${workspaceFolder}/**",
+                    "/opt/homebrew/include",
+                    "/usr/local/include"
+                ],
+                "intelliSenseMode": "macos-clang-x64"
+            }
+        }
+    ],
+    "version": 4
+}

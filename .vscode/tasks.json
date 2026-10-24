@@ -1,0 +1,49 @@
+
+{
+    "version": "2.0.0",
+    "tasks": [
+        {
+            "label": "Build Raylib",
+            "type": "shell",
+            "command": "C:/raylib/w64devkit/bin/g++.exe",
+            "args": [
+                // ADD NEW .cpp FILES HERE on Windows
+                "src/main.cpp",
+
+                "-std=c++17",
+                "-g",
+                "-o",
+                "build/game.exe",
+                "-Iinclude",
+                "-IC:/raylib/raylib/src",
+                "-LC:/raylib/raylib/src",
+                "-lraylib",
+                "-lopengl32",
+                "-lgdi32",
+                "-lwinmm"
+            ],
+            "windows": {
+                "command": "C:/raylib/w64devkit/bin/g++.exe"
+            },
+            
+"osx": {
+    "command": "bash",
+    "args": [
+        "-lc",
+        "mkdir -p build && clang++ src/main.cpp -std=c++17 -g -I/opt/local/include -L/opt/local/lib -lraylib -framework OpenGL -framework Cocoa -framework IOKit -framework CoreVideo -o build/game"
+    ]
+},
+
+            "options": {
+                "cwd": "${workspaceFolder}"
+            },
+            "group": {
+                "kind": "build",
+                "isDefault": true
+            },
+            "problemMatcher": [
+                "$gcc"
+            ]
+        }
+    ]
+}
