@@ -70,7 +70,7 @@ int main(){
     // Different shuffle on every run.
     SetRandomSeed((unsigned int)time(NULL));
 
-    const char* imagePath = "assets/pleasework.png";
+    const char* imagePath = "assets/image.png";
     Texture2D picture = LoadTexture(imagePath);
 
     if(picture.id == 0){
