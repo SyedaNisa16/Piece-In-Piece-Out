@@ -1,4 +1,3 @@
-
 {
     "version": "2.0.0",
     "tasks": [
@@ -9,6 +8,8 @@
             "args": [
                 // ADD NEW .cpp FILES HERE on Windows
                 "src/main.cpp",
+                "src/Game.cpp",
+                "src/Puzzle.cpp",
 
                 "-std=c++17",
                 "-g",
@@ -25,14 +26,15 @@
             "windows": {
                 "command": "C:/raylib/w64devkit/bin/g++.exe"
             },
-            
-"osx": {
-    "command": "bash",
-    "args": [
-        "-lc",
-        "mkdir -p build && clang++ src/main.cpp -std=c++17 -g -I/opt/local/include -L/opt/local/lib -lraylib -framework OpenGL -framework Cocoa -framework IOKit -framework CoreVideo -o build/game"
-    ]
-},
+
+            // ADD NEW .cpp FILES HERE on macOS too
+            "osx": {
+                "command": "bash",
+                "args": [
+                    "-lc",
+                    "mkdir -p build && clang++ src/main.cpp src/Game.cpp src/Puzzle.cpp -std=c++17 -g -Iinclude -I/opt/local/include -L/opt/local/lib -lraylib -framework OpenGL -framework Cocoa -framework IOKit -framework CoreVideo -o build/game"
+                ]
+            },
 
             "options": {
                 "cwd": "${workspaceFolder}"
