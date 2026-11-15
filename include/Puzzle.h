@@ -19,7 +19,7 @@ public:
     std::vector<int> tris;        // triangles: every 3 numbers index into verts/uvs
 
     PuzzlePiece();
-    void Draw(const Texture2D& tex) const;
+    void Draw(const Texture2D& tex, bool outline) const;
     void DrawOutline(Color color, float thickness) const;
 
     // Point-in-polygon test (ray casting). 'point' is in SCREEN coordinates.
@@ -28,9 +28,10 @@ public:
     // Centre of the piece in SCREEN coordinates (average of its outline points).
     Vector2 Center() const;
 
-    // Smallest distance between this piece's outline and another piece's outline.
-    // Cost: O(n * m) for polygons with n and m vertices.
-    float BoundaryDistance(const PuzzlePiece& other) const;
+    // Total length of THIS piece's outline that lies within 'maxGap' pixels of the
+    // other piece's outline. Side-by-side pieces share a long stretch; pieces that
+    // only touch at a corner share a very short one.
+    float ContactLength(const PuzzlePiece& other, float maxGap) const;
 };
 
 // The ONLY class that knows what shape the pieces are.
@@ -71,10 +72,14 @@ private:
 
     void ScatterPieces();
     void StartNextRound();
-    void DrawGuide() const;         // the faint 4x4 assembly guide (visual only)
-    void DrawGraph() const;         // debug view: coloured lines between attached pieces
-    void DrawMiniBoard() const;     // debug view: the 4x4 board array
-    void DrawSolvedBanner() const;  // "evidence restored" message
+
+    // Drawing
+    void DrawGuide() const;                 // the evidence board with its 4x4 slots
+    void DrawSlotPreview() const;           // green frame on the slot a dragged piece would fill
+    void DrawJoints() const;                // a small marker on every attachment seam
+    void DrawHud(int aligned) const;        // minimal always-on display
+    void DrawDebugPanel() const;            // mini board, counters, hover readout (D toggles)
+    void DrawSolvedBanner() const;          // "evidence restored" message
 
     // Correctness
     EdgeKind ClassifyEdge(int a, int b) const;
@@ -86,6 +91,16 @@ private:
     int EvaluateAlignment(bool aligned[]);
     void CheckSolved();
 
+    // Do pieces a and b touch along a side (not just at a corner)?
+    bool SharesSide(int a, int b) const;
+
+    // Evidence-board slots
+    // Where piece 'id' belongs on the evidence board (screen coordinates).
+    Vector2 SlotPosition(int id) const;
+    // Looks at the dragged pieces. If one is close to ITS OWN slot, returns true,
+    // the shift needed to put it exactly in the slot, and which piece it was.
+    bool FindSlotSnap(Vector2& shift, int& pieceId) const;
+
     // Picking and ordering
     int PickPiece(Vector2 point) const;   // topmost piece under 'point', or -1
     void BringToFront(int id);
@@ -94,15 +109,17 @@ private:
     void BeginDrag(int id, Vector2 mouse, bool wholeGroup);
     void UpdateDrag(Vector2 mouse);
     void TearOffPiece(int id);                     // remove ALL attachments of one piece
-    void DropGroup();                              // snap, then attach
+    void DropGroup();                              // slot snap (or neighbour snap), then attach
     void SnapDragGroup(const bool inGroup[]);      // align with a true neighbour if very close
-    void AttachDragGroup(const bool inGroup[]);    // add graph edges to touching pieces
+    void AttachDragGroup(const bool inGroup[]);    // add graph edges to pieces that share a side
 
-    // Tuning values (pixels)
-    static constexpr float ATTACH_DISTANCE = 12.0f;   // boundaries this close => attach
-    static constexpr float SNAP_DISTANCE = 20.0f;     // true neighbours this close => snap
-    static constexpr float OFFSET_TOLERANCE = 4.0f;   // offsets this close => "equal"
-    static constexpr float DRAG_THRESHOLD = 6.0f;     // mouse must move this far before a drag starts
+    // Tuning values (pixels unless stated)
+    static constexpr float ATTACH_DISTANCE = 12.0f;     // boundaries this close count as touching
+    static constexpr float MIN_CONTACT_RATIO = 0.4f;    // shared side must be this fraction of a piece side
+    static constexpr float SLOT_SNAP_DISTANCE = 30.0f;  // piece this close to its own slot => snaps into it
+    static constexpr float SNAP_DISTANCE = 20.0f;       // true neighbours this close => snap
+    static constexpr float OFFSET_TOLERANCE = 4.0f;     // offsets this close => "equal"
+    static constexpr float DRAG_THRESHOLD = 6.0f;       // mouse must move this far before a drag starts
 
     // false: plain drag pulls ONE piece out, Shift+drag moves the whole group.
     // true : plain drag moves the whole group, Shift+drag pulls ONE piece out.
@@ -111,7 +128,7 @@ private:
     Texture2D texture;
     bool loaded;
     float puzzleW, puzzleH;                       // size of the solved picture on screen
-    Rectangle guideRect;                          // where the assembly guide is drawn
+    Rectangle guideRect;                          // where the evidence board is drawn
     PuzzlePiece pieces[PuzzleGenerator::COUNT];   // static array: the master list
     int drawOrder[PuzzleGenerator::COUNT];        // piece IDs, back to front
 
@@ -133,7 +150,8 @@ private:
     bool dragMoved;                               // has the mouse passed DRAG_THRESHOLD?
     bool dragWholeGroup;                          // true: group drag, false: single piece
 
-    bool showGraph;                               // toggled with G
+    bool showJoints;      // G toggles the seam markers
+    bool showDebug;       // D toggles the debug panel
 };
 
 #endif

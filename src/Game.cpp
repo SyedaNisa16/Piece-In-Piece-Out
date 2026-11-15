@@ -35,14 +35,14 @@ void Game::Draw() {
 
     if (board->IsLoaded()) {
         board->Draw();
-        DrawText("Drag: pull a piece out  |  Shift+Drag: move group  |  G: graph  |  H: peek  |  R: reset",
-                 20, SCREEN_HEIGHT - 30, 18, RAYWHITE);
+        DrawText("Drag: move piece   Shift+Drag: move group   G: joints   D: debug   H: peek   R: reset",
+                 20, SCREEN_HEIGHT - 30, 18, Fade(RAYWHITE, 0.85f));
     } else {
         DrawText("Could not load assets/evidence/level1.png", 40, 40, 24, RED);
     }
 
-    // Build tag: if you do not see this, you are running an OLD game.exe.
-    DrawText("BUILD: S4-v2", GetScreenWidth() - 210, 12, 18, SKYBLUE);
+    // Build tag: if this does not say S4-v4, you are running an OLD game.exe.
+    DrawText("BUILD: S4-v4", GetScreenWidth() - 150, 12, 16, Fade(SKYBLUE, 0.8f));
 
     EndDrawing();
 }

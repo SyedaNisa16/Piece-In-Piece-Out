@@ -1,5 +1,6 @@
 #include "Puzzle.h"
 #include "rlgl.h"
+#include <algorithm>
 #include <cmath>
 #include <cstdlib>
 #include <ctime>
@@ -24,22 +25,17 @@ static float PointSegmentDistance(Vector2 p, Vector2 a, Vector2 b) {
     return std::sqrt(dx * dx + dy * dy);
 }
 
-// Smallest distance from any vertex of 'v' to any edge of 'e'.
-static float MinVertexToEdgeDistance(const PuzzlePiece& v, const PuzzlePiece& e) {
+// Shortest distance from a SCREEN point to the outline of a piece.
+static float DistanceToOutline(Vector2 p, const PuzzlePiece& piece) {
     float best = 1.0e9f;
-    size_t n = v.verts.size();
-    size_t m = e.verts.size();
-
-    for (size_t i = 0; i < n; i++) {
-        Vector2 p = {v.pos.x + v.verts[i].x, v.pos.y + v.verts[i].y};
-        for (size_t j = 0; j < m; j++) {
-            const Vector2& a0 = e.verts[j];
-            const Vector2& b0 = e.verts[(j + 1) % m];
-            Vector2 a = {e.pos.x + a0.x, e.pos.y + a0.y};
-            Vector2 b = {e.pos.x + b0.x, e.pos.y + b0.y};
-            float d = PointSegmentDistance(p, a, b);
-            if (d < best) best = d;
-        }
+    size_t m = piece.verts.size();
+    for (size_t j = 0; j < m; j++) {
+        const Vector2& a0 = piece.verts[j];
+        const Vector2& b0 = piece.verts[(j + 1) % m];
+        Vector2 a = {piece.pos.x + a0.x, piece.pos.y + a0.y};
+        Vector2 b = {piece.pos.x + b0.x, piece.pos.y + b0.y};
+        float d = PointSegmentDistance(p, a, b);
+        if (d < best) best = d;
     }
     return best;
 }
@@ -59,7 +55,7 @@ PuzzlePiece::PuzzlePiece() : id(0), row(0), col(0) {
     home = {0.0f, 0.0f};
 }
 
-void PuzzlePiece::Draw(const Texture2D& tex) const {
+void PuzzlePiece::Draw(const Texture2D& tex, bool outline) const {
     // 1. Draw the image fragment as textured triangles.
     rlSetTexture(tex.id);
     rlBegin(RL_TRIANGLES);
@@ -72,8 +68,8 @@ void PuzzlePiece::Draw(const Texture2D& tex) const {
     rlEnd();
     rlSetTexture(0);
 
-    // 2. Thin outline so the pieces are easy to see.
-    DrawOutline(Fade(BLACK, 0.7f), 1.0f);
+    // 2. Thin outline so the pieces are easy to see (skipped once solved).
+    if (outline) DrawOutline(Fade(BLACK, 0.7f), 1.0f);
 }
 
 void PuzzlePiece::DrawOutline(Color color, float thickness) const {
@@ -121,11 +117,27 @@ Vector2 PuzzlePiece::Center() const {
     return {pos.x + sx / n, pos.y + sy / n};
 }
 
-float PuzzlePiece::BoundaryDistance(const PuzzlePiece& other) const {
-    // Check vertices of each piece against the edges of the other.
-    float d1 = MinVertexToEdgeDistance(*this, other);
-    float d2 = MinVertexToEdgeDistance(other, *this);
-    return (d1 < d2) ? d1 : d2;
+float PuzzlePiece::ContactLength(const PuzzlePiece& other, float maxGap) const {
+    const float step = 6.0f;   // distance between samples along the outline
+    float total = 0.0f;
+    size_t n = verts.size();
+
+    for (size_t i = 0; i < n; i++) {
+        Vector2 a = {pos.x + verts[i].x, pos.y + verts[i].y};
+        Vector2 b = {pos.x + verts[(i + 1) % n].x, pos.y + verts[(i + 1) % n].y};
+
+        float dx = b.x - a.x, dy = b.y - a.y;
+        float len = std::sqrt(dx * dx + dy * dy);
+        int samples = std::max(1, (int)(len / step));
+
+        // Walk along this edge. Each sample "owns" an equal share of the edge's length.
+        for (int s = 0; s < samples; s++) {
+            float t = (s + 0.5f) / samples;
+            Vector2 p = {a.x + dx * t, a.y + dy * t};
+            if (DistanceToOutline(p, other) <= maxGap) total += len / samples;
+        }
+    }
+    return total;
 }
 
 // ---------------- PuzzleGenerator ----------------
@@ -172,7 +184,8 @@ void PuzzleGenerator::Generate(float puzzleW, float puzzleH, PuzzlePiece pieces[
 
 PuzzleBoard::PuzzleBoard(const char* imagePath)
     : texture(), loaded(false), puzzleW(0), puzzleH(0),
-      selected(-1), dragCount(0), dragMoved(false), dragWholeGroup(false), showGraph(true) {
+      selected(-1), dragCount(0), dragMoved(false), dragWholeGroup(false),
+      showJoints(true), showDebug(true) {
 
     dragMouseStart = {0.0f, 0.0f};
     guideRect = {0.0f, 0.0f, 0.0f, 0.0f};
@@ -199,7 +212,7 @@ PuzzleBoard::PuzzleBoard(const char* imagePath)
     puzzleW = texture.width * scale;
     puzzleH = texture.height * scale;
 
-    // The assembly guide sits on the left side of the window, vertically centred.
+    // The evidence board sits on the left side of the window, vertically centred.
     guideRect = {80.0f, (GetScreenHeight() - puzzleH) / 2.0f - 20.0f, puzzleW, puzzleH};
 
     SetRandomSeed((unsigned int)time(NULL));
@@ -271,6 +284,37 @@ void PuzzleBoard::BringToFront(int id) {
     }
     // ...and put 'id' at the end (drawn last = on top).
     drawOrder[PuzzleGenerator::COUNT - 1] = id;
+}
+
+// ---------------- evidence-board slots ----------------
+
+// The slot of piece 'id' is the evidence board's corner plus the piece's home.
+// No extra data is stored: 'home' already says where the piece belongs.
+Vector2 PuzzleBoard::SlotPosition(int id) const {
+    return {guideRect.x + pieces[id].home.x, guideRect.y + pieces[id].home.y};
+}
+
+bool PuzzleBoard::FindSlotSnap(Vector2& shift, int& pieceId) const {
+    bool found = false;
+    float best = SLOT_SNAP_DISTANCE;
+
+    // Check every piece being dragged: is it close to ITS OWN slot?
+    // A wrong piece near some other piece's slot does not count.
+    for (int i = 0; i < dragCount; i++) {
+        int id = dragIds[i];
+        Vector2 slot = SlotPosition(id);
+        float dx = slot.x - pieces[id].pos.x;
+        float dy = slot.y - pieces[id].pos.y;
+        float dist = std::sqrt(dx * dx + dy * dy);
+
+        if (dist < best) {
+            best = dist;
+            shift = {dx, dy};
+            pieceId = id;
+            found = true;
+        }
+    }
+    return found;
 }
 
 // ---------------- correctness ----------------
@@ -430,8 +474,22 @@ void PuzzleBoard::DropGroup() {
     for (int i = 0; i < PuzzleGenerator::COUNT; i++) inGroup[i] = false;
     for (int i = 0; i < dragCount; i++) inGroup[dragIds[i]] = true;
 
-    SnapDragGroup(inGroup);     // 1) align if a true neighbour is almost in place
-    AttachDragGroup(inGroup);   // 2) glue everything that touches
+    // 1) If a dragged piece is near ITS OWN slot on the evidence board,
+    //    the whole dragged set jumps so that piece sits exactly in the slot.
+    //    Otherwise, fall back to aligning with a true neighbour.
+    Vector2 shift = {0.0f, 0.0f};
+    int slotPiece = -1;
+    if (FindSlotSnap(shift, slotPiece)) {
+        for (int i = 0; i < dragCount; i++) {
+            pieces[dragIds[i]].pos.x += shift.x;
+            pieces[dragIds[i]].pos.y += shift.y;
+        }
+    } else {
+        SnapDragGroup(inGroup);
+    }
+
+    // 2) Glue everything that shares a side.
+    AttachDragGroup(inGroup);
 }
 
 void PuzzleBoard::SnapDragGroup(const bool inGroup[]) {
@@ -474,6 +532,17 @@ void PuzzleBoard::SnapDragGroup(const bool inGroup[]) {
     }
 }
 
+bool PuzzleBoard::SharesSide(int a, int b) const {
+    // The shared stretch must be at least a fraction of the SHORTER piece side.
+    float pw = puzzleW / PuzzleGenerator::COLS;
+    float ph = puzzleH / PuzzleGenerator::ROWS;
+    float minContact = MIN_CONTACT_RATIO * std::min(pw, ph);
+
+    // Measure from both pieces' point of view; either one is enough.
+    return pieces[a].ContactLength(pieces[b], ATTACH_DISTANCE) >= minContact ||
+           pieces[b].ContactLength(pieces[a], ATTACH_DISTANCE) >= minContact;
+}
+
 void PuzzleBoard::AttachDragGroup(const bool inGroup[]) {
     for (int i = 0; i < dragCount; i++) {
         int a = dragIds[i];
@@ -482,21 +551,20 @@ void PuzzleBoard::AttachDragGroup(const bool inGroup[]) {
             if (graph.HasEdge(a, b)) continue;
 
             // Attachment is PURELY physical: it never looks at row/col.
-            // Wrong pieces attach exactly like right ones.
-            if (pieces[a].BoundaryDistance(pieces[b]) <= ATTACH_DISTANCE) {
-                graph.AddEdge(a, b);
-            }
+            // Wrong pieces attach exactly like right ones, but only side to side.
+            if (SharesSide(a, b)) graph.AddEdge(a, b);
         }
     }
 }
 
-// ---------------- update & draw ----------------
+// ---------------- update ----------------
 
 void PuzzleBoard::Update() {
     if (!loaded) return;
 
-    if (IsKeyPressed(KEY_R)) ScatterPieces();          // test helper: re-scatter
-    if (IsKeyPressed(KEY_G)) showGraph = !showGraph;   // toggle the graph overlay
+    if (IsKeyPressed(KEY_R)) ScatterPieces();                // re-scatter
+    if (IsKeyPressed(KEY_G)) showJoints = !showJoints;       // seam markers on/off
+    if (IsKeyPressed(KEY_D)) showDebug = !showDebug;         // debug panel on/off
 
     // Once solved, the pieces are locked and we only wait for ENTER.
     if (solved) {
@@ -532,6 +600,8 @@ void PuzzleBoard::Update() {
     }
 }
 
+// ---------------- drawing ----------------
+
 void PuzzleBoard::DrawGuide() const {
     float cellW = guideRect.width / PuzzleGenerator::COLS;
     float cellH = guideRect.height / PuzzleGenerator::ROWS;
@@ -554,35 +624,53 @@ void PuzzleBoard::DrawGuide() const {
     DrawText("EVIDENCE BOARD", (int)guideRect.x, (int)guideRect.y - 28, 20, Fade(RAYWHITE, 0.8f));
 }
 
-void PuzzleBoard::DrawGraph() const {
-    // Draw each edge once: only when a < b, because every edge is stored in both lists.
-    // The graph tells us the edge EXISTS; ClassifyEdge tells us how good it is.
+void PuzzleBoard::DrawSlotPreview() const {
+    // While a piece is being dragged near ITS OWN slot, frame that slot in green.
+    // Releasing the mouse then snaps the piece exactly into it.
+    if (selected == -1 || !dragMoved || solved) return;
+
+    Vector2 shift = {0.0f, 0.0f};
+    int pieceId = -1;
+    if (FindSlotSnap(shift, pieceId)) {
+        Vector2 s = SlotPosition(pieceId);
+        float pw = puzzleW / PuzzleGenerator::COLS;
+        float ph = puzzleH / PuzzleGenerator::ROWS;
+        DrawRectangleLinesEx({s.x, s.y, pw, ph}, 4.0f, GREEN);
+    }
+}
+
+void PuzzleBoard::DrawJoints() const {
+    // One small marker per attachment, placed on the seam between the two pieces
+    // (halfway between their centres). The graph says the edge EXISTS;
+    // ClassifyEdge says how good it is.
     for (int a = 0; a < PuzzleGenerator::COUNT; a++) {
         Vector2 ca = pieces[a].Center();
         for (const EdgeNode* n = graph.Neighbors(a); n != nullptr; n = n->next) {
-            if (a < n->to) {
+            if (a < n->to) {     // every edge is stored twice: draw it once
                 Vector2 cb = pieces[n->to].Center();
+                Vector2 mid = {(ca.x + cb.x) / 2.0f, (ca.y + cb.y) / 2.0f};
 
-                Color c = RED;                              // wrong connection
+                Color c = RED;                                   // wrong connection
                 EdgeKind kind = ClassifyEdge(a, n->to);
-                if (kind == EDGE_CORRECT) c = GREEN;        // correct connection
-                else if (kind == EDGE_MISALIGNED) c = ORANGE;
+                if (kind == EDGE_CORRECT) c = GREEN;             // correct connection
+                else if (kind == EDGE_MISALIGNED) c = ORANGE;    // true neighbours, off position
 
-                DrawLineEx(ca, cb, 4.0f, c);
+                DrawCircleV(mid, 8.0f, c);
+                DrawCircleLines((int)mid.x, (int)mid.y, 8.0f, BLACK);
             }
-        }
-    }
-    // A blue dot on every piece that has at least one attachment (degree >= 1).
-    for (int a = 0; a < PuzzleGenerator::COUNT; a++) {
-        if (graph.Degree(a) > 0) {
-            Vector2 c = pieces[a].Center();
-            DrawCircleV(c, 6.0f, SKYBLUE);
-            DrawCircleLines((int)c.x, (int)c.y, 6.0f, BLACK);
         }
     }
 }
 
-void PuzzleBoard::DrawMiniBoard() const {
+void PuzzleBoard::DrawHud(int aligned) const {
+    DrawRectangle(14, 8, 250, 64, Fade(BLACK, 0.45f));
+    DrawText(TextFormat("CASE %d", roundNumber), 26, 14, 22, GOLD);
+    DrawText(TextFormat("Aligned  %d / %d", aligned, PuzzleGenerator::COUNT),
+             26, 42, 20, (aligned == PuzzleGenerator::COUNT) ? LIME : SKYBLUE);
+}
+
+void PuzzleBoard::DrawDebugPanel() const {
+    // Mini copy of the board[4][4] array.
     const int cell = 22;
     const int startX = 620;
     const int startY = 8;
@@ -601,8 +689,27 @@ void PuzzleBoard::DrawMiniBoard() const {
             if (id != -1) DrawText(TextFormat("%d", id), x + 3, y + 5, 12, RAYWHITE);
         }
     }
-    DrawText("Board array", startX + 4 * cell + 8, startY, 14, Fade(RAYWHITE, 0.8f));
-    DrawText("(from best anchor)", startX + 4 * cell + 8, startY + 18, 14, Fade(RAYWHITE, 0.6f));
+
+    // Joint counters, next to the mini board.
+    int good = 0, off = 0, wrong = 0;
+    CountEdgeKinds(good, off, wrong);
+    int tx = startX + 4 * cell + 14;
+    DrawText(TextFormat("Joints: %d    Groups: %d", graph.EdgeCount(), graph.CountComponents()),
+             tx, startY, 16, RAYWHITE);
+    DrawText(TextFormat("Correct: %d", good), tx, startY + 22, 16, GREEN);
+    DrawText(TextFormat("Misaligned: %d", off), tx, startY + 44, 16, ORANGE);
+    DrawText(TextFormat("Wrong: %d", wrong), tx, startY + 66, 16, RED);
+
+    // Hover readout: a piece's identity and its offset (pos - home).
+    // Pieces that fit each other correctly show the SAME offset.
+    int hov = PickPiece(GetMousePosition());
+    if (hov != -1) {
+        const PuzzlePiece& p = pieces[hov];
+        DrawText(TextFormat("Piece %d (row %d, col %d)    pos - home = (%.0f, %.0f)",
+                            p.id, p.row, p.col,
+                            p.pos.x - p.home.x, p.pos.y - p.home.y),
+                 20, GetScreenHeight() - 62, 20, YELLOW);
+    }
 }
 
 void PuzzleBoard::DrawSolvedBanner() const {
@@ -625,76 +732,38 @@ void PuzzleBoard::DrawSolvedBanner() const {
 void PuzzleBoard::Draw() {
     if (!loaded) return;
 
-    // The guide is drawn first, so pieces always appear on top of it.
+    // The evidence board is drawn first, so pieces always appear on top of it.
     DrawGuide();
 
     // Back to front, so the last piece in drawOrder ends up on top.
+    // Once solved, outlines are skipped so the restored picture looks seamless.
     for (int i = 0; i < PuzzleGenerator::COUNT; i++) {
-        pieces[drawOrder[i]].Draw(texture);
+        pieces[drawOrder[i]].Draw(texture, !solved);
     }
 
     // Correctness check, run every frame (256 comparisons: trivial).
     bool aligned[PuzzleGenerator::COUNT];
     int best = EvaluateAlignment(aligned);
 
-    // Lime outline on every piece that is correctly placed relative to the
-    // biggest correctly-built cluster. (A lone piece is trivially aligned with
-    // itself, so we only outline when at least two pieces agree.)
-    if (best >= 2) {
-        for (int i = 0; i < PuzzleGenerator::COUNT; i++) {
-            if (aligned[i]) pieces[i].DrawOutline(LIME, 3.0f);
-        }
-    }
+    // Green frame on the slot a dragged piece is about to fill.
+    DrawSlotPreview();
 
-    // Graph overlay (G toggles it).
-    if (showGraph) DrawGraph();
+    // Seam markers on every attachment (G toggles them, hidden once solved).
+    if (showJoints && !solved) DrawJoints();
 
     // Highlight every piece currently being dragged.
     for (int i = 0; i < dragCount; i++) {
         pieces[dragIds[i]].DrawOutline(YELLOW, 3.0f);
     }
 
-    // Hold H to peek at the original image, shown over the guide.
+    // Hold H to peek at the original image, shown over the evidence board.
     if (IsKeyDown(KEY_H)) {
         DrawTextureEx(texture, {guideRect.x, guideRect.y}, 0.0f,
                       puzzleW / texture.width, Fade(WHITE, 0.95f));
     }
 
-    // Live statistics.
-    int good = 0, off = 0, wrong = 0;
-    CountEdgeKinds(good, off, wrong);
-    DrawText(TextFormat("Attachments: %d     Groups: %d",
-                        graph.EdgeCount(), graph.CountComponents()),
-             20, 12, 20, RAYWHITE);
-    DrawText(TextFormat("Correct: %d", good), 20, 38, 20, GREEN);
-    DrawText(TextFormat("Misaligned: %d", off), 170, 38, 20, ORANGE);
-    DrawText(TextFormat("Wrong: %d", wrong), 360, 38, 20, RED);
-    DrawText(TextFormat("Aligned pieces: %d / %d", best, PuzzleGenerator::COUNT),
-             20, 64, 20, (best == PuzzleGenerator::COUNT) ? LIME : SKYBLUE);
-    DrawText(TextFormat("Case %d", roundNumber), GetScreenWidth() - 210, 36, 20, RAYWHITE);
-
-    DrawMiniBoard();
-
-    // While dragging, show which mode is active.
-    if (selected != -1 && dragCount > 0) {
-        if (dragWholeGroup) {
-            DrawText(TextFormat("Dragging: whole group (%d pieces)", dragCount),
-                     20, 88, 20, YELLOW);
-        } else {
-            DrawText("Dragging: single piece", 20, 88, 20, YELLOW);
-        }
-    }
-
-    // Hover readout: shows a piece's identity and its offset (pos - home).
-    // Pieces that fit each other correctly show the SAME offset.
-    int hov = PickPiece(GetMousePosition());
-    if (hov != -1) {
-        const PuzzlePiece& p = pieces[hov];
-        DrawText(TextFormat("Piece %d (row %d, col %d)    pos - home = (%.0f, %.0f)",
-                            p.id, p.row, p.col,
-                            p.pos.x - p.home.x, p.pos.y - p.home.y),
-                 20, GetScreenHeight() - 62, 20, YELLOW);
-    }
+    DrawHud(best);
+    if (showDebug) DrawDebugPanel();
 
     // The completion message goes on top of everything else.
     if (solved) DrawSolvedBanner();
