@@ -10,6 +10,7 @@
                 "src/main.cpp",
                 "src/Game.cpp",
                 "src/Puzzle.cpp",
+                "src/DSA.cpp",
 
                 "-std=c++17",
                 "-g",
@@ -32,7 +33,7 @@
                 "command": "bash",
                 "args": [
                     "-lc",
-                    "mkdir -p build && clang++ src/main.cpp src/Game.cpp src/Puzzle.cpp -std=c++17 -g -Iinclude -I/opt/local/include -L/opt/local/lib -lraylib -framework OpenGL -framework Cocoa -framework IOKit -framework CoreVideo -o build/game"
+                    "mkdir -p build && clang++ src/main.cpp src/Game.cpp src/Puzzle.cpp src/DSA.cpp -std=c++17 -g -Iinclude -I/opt/local/include -L/opt/local/lib -lraylib -framework OpenGL -framework Cocoa -framework IOKit -framework CoreVideo -o build/game"
                 ]
             },
 

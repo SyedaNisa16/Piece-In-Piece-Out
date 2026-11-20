@@ -1,37 +1,28 @@
 {
-    "version": "2.0.0",
-    "tasks": [
+    "version": "0.2.0",
+    "configurations": [
         {
-            "label": "Build Raylib",
-            "type": "shell",
-            "command": "C:/raylib/w64devkit/bin/g++.exe",
-            "args": [
-                "src/main.cpp",
-                "src/Game.cpp",
-                "src/Puzzle.cpp",
-                "src/DSA.cpp",
-                "-std=c++17",
-                "-g",
-                "-o",
-                "build/game.exe",
-                "-Iinclude",
-                "-IC:/raylib/raylib/src",
-                "-LC:/raylib/raylib/src",
-                "-lraylib",
-                "-lopengl32",
-                "-lgdi32",
-                "-lwinmm"
-            ],
-            "options": {
-                "cwd": "${workspaceFolder}"
-            },
-            "group": {
-                "kind": "build",
-                "isDefault": true
-            },
-            "problemMatcher": [
-                "$gcc"
-            ]
+            "name": "Run Raylib Game (Windows)",
+            "type": "cppdbg",
+            "request": "launch",
+            "program": "${workspaceFolder}/build/game.exe",
+            "args": [],
+            "stopAtEntry": false,
+            "cwd": "${workspaceFolder}",
+            "environment": [],
+            "externalConsole": true,
+            "MIMode": "gdb",
+            "miDebuggerPath": "C:/raylib/w64devkit/bin/gdb.exe",
+            "preLaunchTask": "Build Raylib"
+        },
+        {
+            "name": "Run Raylib Game (macOS)",
+            "type": "lldb",
+            "request": "launch",
+            "program": "${workspaceFolder}/build/game",
+            "args": [],
+            "cwd": "${workspaceFolder}",
+            "preLaunchTask": "Build Raylib"
         }
     ]
 }
