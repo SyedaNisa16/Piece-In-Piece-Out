@@ -56,19 +56,17 @@ PuzzlePiece::PuzzlePiece() : id(0), row(0), col(0) {
 }
 
 void PuzzlePiece::Draw(const Texture2D& tex, bool outline) const {
-    // 1. Draw the image fragment as textured triangles.
-    rlSetTexture(tex.id);
     rlBegin(RL_TRIANGLES);
-    rlColor4ub(255, 255, 255, 255);
-    for (size_t i = 0; i < tris.size(); i++) {
-        int idx = tris[i];
-        rlTexCoord2f(uvs[idx].x, uvs[idx].y);
-        rlVertex2f(pos.x + verts[idx].x, pos.y + verts[idx].y);
-    }
+        rlSetTexture(tex.id);
+        rlColor4ub(255, 255, 255, 255);
+        for (size_t i = 0; i < tris.size(); i++) {
+            int idx = tris[i];
+            rlTexCoord2f(uvs[idx].x, uvs[idx].y);
+            rlVertex2f(pos.x + verts[idx].x, pos.y + verts[idx].y);
+        }
     rlEnd();
     rlSetTexture(0);
 
-    // 2. Thin outline so the pieces are easy to see (skipped once solved).
     if (outline) DrawOutline(Fade(BLACK, 0.7f), 1.0f);
 }
 
@@ -202,6 +200,9 @@ PuzzleBoard::PuzzleBoard(const char* imagePath)
     }
 
     texture = LoadTexture(imagePath);
+    if (texture.id == 0) {
+    TraceLog(LOG_ERROR, "Failed to load puzzle image!");
+}
     loaded = (texture.id != 0);       // id 0 means loading failed
     if (!loaded) return;
 
