@@ -59,6 +59,10 @@ public:
 
     bool IsLoaded() const;
     bool IsSolved() const;
+        // Read-only helpers used by the hint system (screen coordinates)
+    Rectangle SlotRect(int id) const;     // where piece 'id' belongs
+    Rectangle PieceRect(int id) const;    // where piece 'id' is right now
+    bool IsPieceInSlot(int id) const;     // is it sitting in its own slot?
     void Update();
     void Draw();
 

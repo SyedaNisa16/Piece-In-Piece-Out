@@ -139,45 +139,157 @@ float PuzzlePiece::ContactLength(const PuzzlePiece& other, float maxGap) const {
 }
 
 // ---------------- PuzzleGenerator ----------------
+// ---------------- PuzzleGenerator ----------------
+
+// Tuning for the torn look
+static constexpr float TEAR_AMPLITUDE = 0.07f;   // sideways wobble, as a fraction of a piece side
+static constexpr float TEAR_STEP = 9.0f;         // pixels between points along a tear
+
+static float RandSigned() { return GetRandomValue(-1000, 1000) / 1000.0f; }   // -1..1
+
+// One torn edge from a to b (both endpoints included, in screen-size units).
+// The wobble fades to zero at both ends so the edge meets its corners cleanly.
+static std::vector<Vector2> MakeTornEdge(Vector2 a, Vector2 b, float amp) {
+    std::vector<Vector2> pts;
+    float dx = b.x - a.x, dy = b.y - a.y;
+    float len = std::sqrt(dx * dx + dy * dy);
+    int steps = std::max(4, (int)(len / TEAR_STEP));
+    Vector2 normal = {-dy / len, dx / len};
+
+    pts.push_back(a);
+    for (int i = 1; i < steps; i++) {
+        float t = (float)i / steps;
+        float taper = std::sin(3.14159265f * t);
+        float along = RandSigned() * 0.25f * (len / steps);   // small slide along the edge
+        float side = RandSigned() * amp * taper;              // sideways tear
+        pts.push_back({a.x + dx * t + dx / len * along + normal.x * side,
+                       a.y + dy * t + dy / len * along + normal.y * side});
+    }
+    pts.push_back(b);
+    return pts;
+}
+
+static float Cross(Vector2 a, Vector2 b, Vector2 c) {
+    return (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+}
+
+static bool PointInTriangle(Vector2 p, Vector2 a, Vector2 b, Vector2 c) {
+    float d1 = Cross(a, b, p), d2 = Cross(b, c, p), d3 = Cross(c, a, p);
+    bool hasNeg = (d1 < 0) || (d2 < 0) || (d3 < 0);
+    bool hasPos = (d1 > 0) || (d2 > 0) || (d3 > 0);
+    return !(hasNeg && hasPos);
+}
+
+// Ear clipping: repeatedly cut off a corner triangle that contains no other vertex.
+static void Triangulate(const std::vector<Vector2>& v, std::vector<int>& tris) {
+    tris.clear();
+    int n = (int)v.size();
+    std::vector<int> idx(n);
+    float area = 0.0f;
+    for (int i = 0; i < n; i++) {
+        idx[i] = i;
+        int j = (i + 1) % n;
+        area += v[i].x * v[j].y - v[j].x * v[i].y;
+    }
+    bool ccw = area > 0.0f;
+
+    while (idx.size() > 3) {
+        int m = (int)idx.size();
+        bool clipped = false;
+        for (int i = 0; i < m && !clipped; i++) {
+            int ip = idx[(i + m - 1) % m], ic = idx[i], in = idx[(i + 1) % m];
+            float cr = Cross(v[ip], v[ic], v[in]);
+            if (ccw ? (cr <= 0.0f) : (cr >= 0.0f)) continue;   // reflex corner: not an ear
+
+            bool ear = true;
+            for (int k = 0; k < m; k++) {
+                int q = idx[k];
+                if (q == ip || q == ic || q == in) continue;
+                if (PointInTriangle(v[q], v[ip], v[ic], v[in])) { ear = false; break; }
+            }
+            if (!ear) continue;
+
+            tris.push_back(ip); tris.push_back(ic); tris.push_back(in);
+            idx.erase(idx.begin() + i);
+            clipped = true;
+        }
+        if (!clipped) break;   // safety net: fan the rest below
+    }
+    for (size_t k = 1; k + 1 < idx.size(); k++) {   // last triangle (or fallback fan)
+        tris.push_back(idx[0]); tris.push_back(idx[k]); tris.push_back(idx[k + 1]);
+    }
+}
 
 void PuzzleGenerator::Generate(float puzzleW, float puzzleH, PuzzlePiece pieces[]) {
     float pw = puzzleW / COLS;   // width of one piece
     float ph = puzzleH / ROWS;   // height of one piece
+    float amp = std::min(pw, ph) * TEAR_AMPLITUDE;
 
+    // 1) Grid corners in picture coordinates. Interior ones are nudged; the border stays put.
+    Vector2 corner[ROWS + 1][COLS + 1];
+    for (int r = 0; r <= ROWS; r++) {
+        for (int c = 0; c <= COLS; c++) {
+            Vector2 p = {c * pw, r * ph};
+            if (r > 0 && r < ROWS && c > 0 && c < COLS) {
+                p.x += RandSigned() * amp * 0.6f;
+                p.y += RandSigned() * amp * 0.6f;
+            }
+            corner[r][c] = p;
+        }
+    }
+
+    // 2) Every internal cut is generated ONCE and shared by the two pieces it separates.
+    std::vector<Vector2> hEdge[ROWS][COLS];   // hEdge[r][c]: bottom of piece (r,c), left to right
+    std::vector<Vector2> vEdge[ROWS][COLS];   // vEdge[r][c]: right of piece (r,c), top to bottom
+    for (int r = 0; r < ROWS - 1; r++)
+        for (int c = 0; c < COLS; c++)
+            hEdge[r][c] = MakeTornEdge(corner[r + 1][c], corner[r + 1][c + 1], amp);
+    for (int r = 0; r < ROWS; r++)
+        for (int c = 0; c < COLS - 1; c++)
+            vEdge[r][c] = MakeTornEdge(corner[r][c + 1], corner[r + 1][c + 1], amp);
+
+    // 3) Build each piece's outline, clockwise: top, right, bottom, left.
     for (int r = 0; r < ROWS; r++) {
         for (int c = 0; c < COLS; c++) {
             int id = r * COLS + c;
             PuzzlePiece& p = pieces[id];
-
             p.id = id;
             p.row = r;
             p.col = c;
             p.home = {c * pw, r * ph};
 
-            // Four corners: 0 = top-left, 1 = top-right, 2 = bottom-right, 3 = bottom-left
+            std::vector<Vector2> outline;   // picture coordinates
+
+            // Top: left -> right (the bottom cut of the piece above, or the straight border)
+            if (r == 0) outline.push_back(corner[r][c]);
+            else for (size_t i = 0; i + 1 < hEdge[r - 1][c].size(); i++) outline.push_back(hEdge[r - 1][c][i]);
+
+            // Right: top -> bottom
+            if (c == COLS - 1) outline.push_back(corner[r][c + 1]);
+            else for (size_t i = 0; i + 1 < vEdge[r][c].size(); i++) outline.push_back(vEdge[r][c][i]);
+
+            // Bottom: right -> left (the same cut the piece below uses, walked backwards)
+            if (r == ROWS - 1) outline.push_back(corner[r + 1][c + 1]);
+            else for (size_t i = hEdge[r][c].size() - 1; i > 0; i--) outline.push_back(hEdge[r][c][i]);
+
+            // Left: bottom -> top
+            if (c == 0) outline.push_back(corner[r + 1][c]);
+            else for (size_t i = vEdge[r][c - 1].size() - 1; i > 0; i--) outline.push_back(vEdge[r][c - 1][i]);
+
+            // Local coordinates + matching image coordinates
             p.verts.clear();
-            p.verts.push_back({0.0f, 0.0f});
-            p.verts.push_back({pw, 0.0f});
-            p.verts.push_back({pw, ph});
-            p.verts.push_back({0.0f, ph});
-
-            // The matching part of the image, as fractions 0..1
-            float u0 = (float)c / COLS, u1 = (float)(c + 1) / COLS;
-            float v0 = (float)r / ROWS, v1 = (float)(r + 1) / ROWS;
             p.uvs.clear();
-            p.uvs.push_back({u0, v0});
-            p.uvs.push_back({u1, v0});
-            p.uvs.push_back({u1, v1});
-            p.uvs.push_back({u0, v1});
+            for (size_t i = 0; i < outline.size(); i++) {
+                p.verts.push_back({outline[i].x - p.home.x, outline[i].y - p.home.y});
+                float u = std::min(1.0f, std::max(0.0f, outline[i].x / puzzleW));
+                float v = std::min(1.0f, std::max(0.0f, outline[i].y / puzzleH));
+                p.uvs.push_back({u, v});
+            }
 
-            // Two triangles: (TL, BL, BR) and (TL, BR, TR)
-            p.tris.clear();
-            int t[6] = {0, 3, 2, 0, 2, 1};
-            for (int k = 0; k < 6; k++) p.tris.push_back(t[k]);
+            Triangulate(p.verts, p.tris);
         }
     }
 }
-
 // ---------------- PuzzleBoard ----------------
 
 PuzzleBoard::PuzzleBoard(const char* imagePath)
@@ -294,7 +406,22 @@ void PuzzleBoard::BringToFront(int id) {
 Vector2 PuzzleBoard::SlotPosition(int id) const {
     return {guideRect.x + pieces[id].home.x, guideRect.y + pieces[id].home.y};
 }
+Rectangle PuzzleBoard::SlotRect(int id) const {
+    Vector2 s = SlotPosition(id);
+    return {s.x, s.y, puzzleW / PuzzleGenerator::COLS, puzzleH / PuzzleGenerator::ROWS};
+}
 
+Rectangle PuzzleBoard::PieceRect(int id) const {
+    return {pieces[id].pos.x, pieces[id].pos.y,
+            puzzleW / PuzzleGenerator::COLS, puzzleH / PuzzleGenerator::ROWS};
+}
+
+bool PuzzleBoard::IsPieceInSlot(int id) const {
+    Vector2 s = SlotPosition(id);
+    float dx = s.x - pieces[id].pos.x;
+    float dy = s.y - pieces[id].pos.y;
+    return std::sqrt(dx * dx + dy * dy) <= OFFSET_TOLERANCE;
+}
 bool PuzzleBoard::FindSlotSnap(Vector2& shift, int& pieceId) const {
     bool found = false;
     float best = SLOT_SNAP_DISTANCE;
@@ -766,6 +893,6 @@ void PuzzleBoard::Draw() {
     DrawHud(best);
     if (showDebug) DrawDebugPanel();
 
-    // The completion message goes on top of everything else.
-    if (solved) DrawSolvedBanner();
+    // // The completion message goes on top of everything else.
+    // if (solved) DrawSolvedBanner();
 }

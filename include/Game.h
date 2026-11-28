@@ -3,9 +3,10 @@
 
 #include "raylib.h"
 #include "Puzzle.h"
+#include "Menu.h"
+#include "Hint.h"
+enum GameState { STATE_START, STATE_LEVELS, STATE_PLAY };
 
-// Game owns the window and the main loop.
-// It never touches pieces directly. It only asks the board to Update and Draw.
 class Game {
 public:
     Game();
@@ -16,11 +17,18 @@ public:
 private:
     void Update();
     void Draw();
+    void LoadLevel(int level);
 
-    static const int SCREEN_WIDTH = 1280;
-    static const int SCREEN_HEIGHT = 720;
+    static constexpr int SCREEN_WIDTH = 1280;
+    static constexpr int SCREEN_HEIGHT = 720;
+    static constexpr int TOTAL_LEVELS = 6;
 
-    PuzzleBoard* board;   // created with new AFTER the window exists
+    PuzzleBoard* board;
+    Menu* menu;
+    int currentLevel;
+    GameState state;
+    bool quit;
+        Hint hint;
 };
 
 #endif
