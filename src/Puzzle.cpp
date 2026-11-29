@@ -70,6 +70,22 @@ void PuzzlePiece::Draw(const Texture2D& tex, bool outline) const {
     if (outline) DrawOutline(Fade(BLACK, 0.7f), 1.0f);
 }
 
+void PuzzlePiece::DrawShadow() const {
+    Color shadow = {12, 6, 3, 180};
+
+    for (int i = 0; i + 2 < (int)tris.size(); i += 3) {
+        Vector2 a = verts[tris[i]];
+        Vector2 b = verts[tris[i+1]];
+        Vector2 c = verts[tris[i+2]];
+
+        a = {a.x + pos.x - 5, a.y + pos.y + 8};
+        b = {b.x + pos.x - 5, b.y + pos.y + 8};
+        c = {c.x + pos.x - 5, c.y + pos.y + 8};
+
+        DrawTriangle(a, b, c, shadow);
+    }
+}
+
 void PuzzlePiece::DrawOutline(Color color, float thickness) const {
     size_t n = verts.size();
     for (size_t i = 0; i < n; i++) {
@@ -138,7 +154,6 @@ float PuzzlePiece::ContactLength(const PuzzlePiece& other, float maxGap) const {
     return total;
 }
 
-// ---------------- PuzzleGenerator ----------------
 // ---------------- PuzzleGenerator ----------------
 
 // Tuning for the torn look
@@ -295,15 +310,13 @@ void PuzzleGenerator::Generate(float puzzleW, float puzzleH, PuzzlePiece pieces[
 PuzzleBoard::PuzzleBoard(const char* imagePath)
     : texture(), loaded(false), puzzleW(0), puzzleH(0),
       selected(-1), dragCount(0), dragMoved(false), dragWholeGroup(false),
-      showJoints(true), showDebug(true) {
+      showJoints(false), showDebug(false) {
 
     dragMouseStart = {0.0f, 0.0f};
     guideRect = {0.0f, 0.0f, 0.0f, 0.0f};
     solved = false;
     roundNumber = 1;
 
-    // The answer key: piece r*4+c belongs in row r, column c. It never changes.
-    // The board starts empty (-1 means "no piece here").
     for (int r = 0; r < PuzzleGenerator::ROWS; r++) {
         for (int c = 0; c < PuzzleGenerator::COLS; c++) {
             solution[r][c] = r * PuzzleGenerator::COLS + c;
@@ -312,26 +325,35 @@ PuzzleBoard::PuzzleBoard(const char* imagePath)
     }
 
     texture = LoadTexture(imagePath);
+
     if (texture.id == 0) {
-    TraceLog(LOG_ERROR, "Failed to load puzzle image!");
-}
-    loaded = (texture.id != 0);       // id 0 means loading failed
+        TraceLog(LOG_ERROR, "Failed to load puzzle image!");
+    }
+
+    loaded = (texture.id != 0);
     if (!loaded) return;
 
-    // Fit the image inside a 480x480 box, keeping its proportions.
-    float scale = 480.0f / texture.width;
-    float scaleY = 480.0f / texture.height;
+    float scale = 470.0f / texture.width;
+    float scaleY = 470.0f / texture.height;
+
     if (scaleY < scale) scale = scaleY;
+
     puzzleW = texture.width * scale;
     puzzleH = texture.height * scale;
 
-    // The evidence board sits on the left side of the window, vertically centred.
-    guideRect = {80.0f, (GetScreenHeight() - puzzleH) / 2.0f - 20.0f, puzzleW, puzzleH};
+    guideRect = {
+        (1152 - puzzleW) / 2.0f,
+        105.0f + (470.0f - puzzleH) / 2.0f,
+        puzzleW, puzzleH
+    };
 
     SetRandomSeed((unsigned int)time(NULL));
     PuzzleGenerator::Generate(puzzleW, puzzleH, pieces);
 
-    for (int i = 0; i < PuzzleGenerator::COUNT; i++) drawOrder[i] = i;
+    for (int i = 0; i < PuzzleGenerator::COUNT; i++) {
+        drawOrder[i] = i;
+    }
+
     ScatterPieces();
 }
 
@@ -347,19 +369,41 @@ bool PuzzleBoard::IsSolved() const {
     return solved;
 }
 
+int PuzzleBoard::AlignedPieceCount() const {
+    if (!loaded) return 0;
+    int best = 0;
+    for (int a = 0; a < PuzzleGenerator::COUNT; a++) {
+        int count = 0;
+        for (int b = 0; b < PuzzleGenerator::COUNT; b++) {
+            if (OffsetDistance(pieces[a], pieces[b]) <= OFFSET_TOLERANCE) count++;
+        }
+        if (count > best) best = count;
+    }
+    return best;
+}
+
 void PuzzleBoard::ScatterPieces() {
     float pw = puzzleW / PuzzleGenerator::COLS;
     float ph = puzzleH / PuzzleGenerator::ROWS;
 
-    // The loose pieces start on the RIGHT half of the window.
-    int minX = 640;
-    int maxX = GetScreenWidth() - (int)pw - 20;
-    int minY = 110;
-    int maxY = GetScreenHeight() - (int)ph - 70;   // keep clear of the hint text
+    // Eight fragments on either side. Keep the dialogue area clear.
+    int leftMaxX = (int)guideRect.x - (int)pw - 12;
+    int rightMinX = (int)(guideRect.x + guideRect.width) + 12;
+    int rightMaxX = 1152 - (int)pw - 14;
+    int leftMaxY = 648 - (int)ph - 15;
+    int rightMaxY = 648 - (int)ph - 15;
+    if (leftMaxX < 14) leftMaxX = 14;
+    if (rightMaxX < rightMinX) rightMaxX = rightMinX;
+    if (leftMaxY < 315) leftMaxY = 315;
+    if (rightMaxY < 115) rightMaxY = 115;
 
     for (int i = 0; i < PuzzleGenerator::COUNT; i++) {
-        pieces[i].pos = {(float)GetRandomValue(minX, maxX),
-                         (float)GetRandomValue(minY, maxY)};
+        if (i % 2 == 0)
+            pieces[i].pos = {(float)GetRandomValue(14, leftMaxX),
+                             (float)GetRandomValue(315, leftMaxY)};
+        else
+            pieces[i].pos = {(float)GetRandomValue(rightMinX, rightMaxX),
+                             (float)GetRandomValue(115, rightMaxY)};
     }
 
     // New layout means the old attachments no longer make sense.
@@ -694,11 +738,8 @@ void PuzzleBoard::Update() {
     if (IsKeyPressed(KEY_G)) showJoints = !showJoints;       // seam markers on/off
     if (IsKeyPressed(KEY_D)) showDebug = !showDebug;         // debug panel on/off
 
-    // Once solved, the pieces are locked and we only wait for ENTER.
-    if (solved) {
-        if (IsKeyPressed(KEY_ENTER)) StartNextRound();
-        return;
-    }
+    // The game controller handles the completed-level transition.
+    if (solved) return;
 
     Vector2 mouse = GetMousePosition();
 
@@ -749,7 +790,7 @@ void PuzzleBoard::DrawGuide() const {
 
     // Border and label.
     DrawRectangleLinesEx(guideRect, 2.0f, Fade(RAYWHITE, 0.6f));
-    DrawText("EVIDENCE BOARD", (int)guideRect.x, (int)guideRect.y - 28, 20, Fade(RAYWHITE, 0.8f));
+    // The centered case heading is drawn by Game.
 }
 
 void PuzzleBoard::DrawSlotPreview() const {
@@ -836,14 +877,14 @@ void PuzzleBoard::DrawDebugPanel() const {
         DrawText(TextFormat("Piece %d (row %d, col %d)    pos - home = (%.0f, %.0f)",
                             p.id, p.row, p.col,
                             p.pos.x - p.home.x, p.pos.y - p.home.y),
-                 20, GetScreenHeight() - 62, 20, YELLOW);
+                 20, 648 - 62, 20, YELLOW);
     }
 }
 
 void PuzzleBoard::DrawSolvedBanner() const {
     const float w = 780.0f;
     const float h = 120.0f;
-    Rectangle r = {(GetScreenWidth() - w) / 2.0f, (float)GetScreenHeight() - h - 80.0f, w, h};
+    Rectangle r = {(1152 - w) / 2.0f, (float)648 - h - 80.0f, w, h};
 
     DrawRectangleRec(r, Fade(BLACK, 0.88f));
     DrawRectangleLinesEx(r, 3.0f, GOLD);
@@ -860,39 +901,53 @@ void PuzzleBoard::DrawSolvedBanner() const {
 void PuzzleBoard::Draw() {
     if (!loaded) return;
 
-    // The evidence board is drawn first, so pieces always appear on top of it.
     DrawGuide();
 
-    // Back to front, so the last piece in drawOrder ends up on top.
-    // Once solved, outlines are skipped so the restored picture looks seamless.
-    for (int i = 0; i < PuzzleGenerator::COUNT; i++) {
-        pieces[drawOrder[i]].Draw(texture, !solved);
+    bool held[PuzzleGenerator::COUNT] = {};
+
+    if (selected != -1 && IsMouseButtonDown(MOUSE_BUTTON_LEFT)) {
+        for (int i = 0; i < dragCount; i++) {
+            held[dragIds[i]] = true;
+        }
     }
 
-    // Correctness check, run every frame (256 comparisons: trivial).
-    bool aligned[PuzzleGenerator::COUNT];
-    int best = EvaluateAlignment(aligned);
+    // Draw normal pieces
+    for (int i = 0; i < PuzzleGenerator::COUNT; i++) {
+        int id = drawOrder[i];
 
-    // Green frame on the slot a dragged piece is about to fill.
+        if (!held[id])
+            pieces[id].Draw(texture, !solved);
+    }
+
+    // Draw shadows
+    for (int i = 0; i < PuzzleGenerator::COUNT; i++) {
+        if (held[i])
+            pieces[i].DrawShadow();
+    }
+
+    // Draw held pieces above shadows
+    for (int i = 0; i < PuzzleGenerator::COUNT; i++) {
+        int id = drawOrder[i];
+
+        if (held[id])
+            pieces[id].Draw(texture, !solved);
+    }
+
+    bool aligned[PuzzleGenerator::COUNT];
+    EvaluateAlignment(aligned);
+
     DrawSlotPreview();
 
-    // Seam markers on every attachment (G toggles them, hidden once solved).
-    if (showJoints && !solved) DrawJoints();
+    if (showJoints && !solved)
+        DrawJoints();
 
-    // Highlight every piece currently being dragged.
-    for (int i = 0; i < dragCount; i++) {
-        pieces[dragIds[i]].DrawOutline(YELLOW, 3.0f);
-    }
-
-    // Hold H to peek at the original image, shown over the evidence board.
     if (IsKeyDown(KEY_H)) {
-        DrawTextureEx(texture, {guideRect.x, guideRect.y}, 0.0f,
-                      puzzleW / texture.width, Fade(WHITE, 0.95f));
+        DrawTextureEx(texture,
+            {guideRect.x, guideRect.y},
+            0.0f, puzzleW / texture.width,
+            Fade(WHITE, 0.95f));
     }
 
-    DrawHud(best);
-    if (showDebug) DrawDebugPanel();
-
-    // // The completion message goes on top of everything else.
-    // if (solved) DrawSolvedBanner();
+    if (showDebug)
+        DrawDebugPanel();
 }

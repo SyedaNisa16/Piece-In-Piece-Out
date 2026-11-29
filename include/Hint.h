@@ -32,6 +32,7 @@ public:
     void Update(const PuzzleBoard& board);  // runs the display timer
     void Draw(const PuzzleBoard& board) const;  // overlay + HINT button
     bool ButtonClicked() const;
+    int HintsUsed() const;
 
 private:
     static Rectangle Button();

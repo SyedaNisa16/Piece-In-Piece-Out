@@ -76,7 +76,7 @@ void Hint::Update(const PuzzleBoard& board) {
 }
 
 Rectangle Hint::Button() {
-    return { GetScreenWidth() - 300.0f, 40.0f, 130.0f, 40.0f };
+    return { 960.0f, 21.0f, 48.0f, 48.0f };
 }
 
 bool Hint::ButtonClicked() const {
@@ -100,7 +100,7 @@ void Hint::Draw(const PuzzleBoard& board) const {
         // The piece to move
         DrawRectangleLinesEx({ piece.x - 3, piece.y - 3, piece.width + 6, piece.height + 6 },
                              4.0f, Fade(SKYBLUE, (0.5f + 0.5f * pulse) * fade));
-        DrawText("HINT", (int)piece.x, (int)piece.y - 24, 20, Fade(SKYBLUE, fade));
+
 
         // A line from the piece to where it belongs
         Vector2 from = { piece.x + piece.width / 2, piece.y + piece.height / 2 };
@@ -108,17 +108,7 @@ void Hint::Draw(const PuzzleBoard& board) const {
         DrawLineEx(from, to, 2.0f, Fade(GOLD, 0.6f * fade));
     }
 
-    // ---- the button ----
-    Rectangle b = Button();
-    bool enabled = hintsLeft > 0 && !stack.IsEmpty() && !board.IsSolved();    bool hover = enabled && CheckCollisionPointRec(GetMousePosition(), b);
-
-    Color fill = !enabled ? Color{ 110, 100, 90, 255 }
-               : hover    ? Color{ 230, 190, 80, 255 }
-                          : Color{ 200, 160, 60, 255 };
-    DrawRectangleRounded(b, 0.25f, 8, fill);
-    DrawRectangleRoundedLinesEx(b, 0.25f, 8, 2, Color{ 90, 60, 20, 255 });
-
-    const char* label = TextFormat("HINT (%d)", hintsLeft);    int tw = MeasureText(label, 20);
-    DrawText(label, (int)(b.x + (b.width - tw) / 2), (int)(b.y + (b.height - 20) / 2), 20,
-             enabled ? Color{ 40, 25, 10, 255 } : Color{ 60, 55, 50, 255 });
+    // The hint icon is drawn by Game on the same button rectangle.
 }
+
+int Hint::HintsUsed() const { return MAX_HINTS - hintsLeft; }

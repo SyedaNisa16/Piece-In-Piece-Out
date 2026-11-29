@@ -2,7 +2,7 @@
 
 PuzzleGraph::PuzzleGraph() : edgeCount(0) {
     for (int i = 0; i < MAX_VERTICES; i++) head[i] = nullptr;
-}
+} 
 
 PuzzleGraph::~PuzzleGraph() {
     Clear();
