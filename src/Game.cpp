@@ -20,8 +20,8 @@ static const LevelClue CLUES[6] = {
       "Five bear the curse of one man's deeds,",
       "Bodies lie cold on the Baker's street." },
     { "A picture found in the box",
-      "Locked in a box, a stranger's face,",
-      "The killer leaves a hidden trace." },
+      "Detective finds a picture of someone he loved,",
+      "Is this all vengeance for their blood?" },
     { "Not an ordinary map",
       "A location pinned on a crumpled map,",
       "Is the sinner falling in his own trap." },
@@ -32,8 +32,8 @@ static const LevelClue CLUES[6] = {
       "Five names emerge from years gone by,",
       "One mother dead, and none could say why." },
     { "A secret letter",
-      "Five lives were taken to avenge one,",
-      "Was justice served, or vengeance done?" }
+      "All the peices join to reveal the matter,",
+      "The plot was uncovered in this secret letter." }
 };
 
 static Rectangle PlayBackButton() { return {20, 18, 126, 54}; }
