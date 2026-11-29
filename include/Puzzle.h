@@ -21,6 +21,7 @@ public:
     PuzzlePiece();
     void Draw(const Texture2D& tex, bool outline) const;
     void DrawOutline(Color color, float thickness) const;
+    void DrawShadow() const;
 
     // Point-in-polygon test (ray casting). 'point' is in SCREEN coordinates.
     bool Contains(Vector2 point) const;
@@ -59,10 +60,14 @@ public:
 
     bool IsLoaded() const;
     bool IsSolved() const;
+    int AlignedPieceCount() const; // largest correctly aligned group, 1..16
         // Read-only helpers used by the hint system (screen coordinates)
     Rectangle SlotRect(int id) const;     // where piece 'id' belongs
     Rectangle PieceRect(int id) const;    // where piece 'id' is right now
     bool IsPieceInSlot(int id) const;     // is it sitting in its own slot?
+    bool IsHoldingPiece() const {
+        return selected != -1 && IsMouseButtonDown(MOUSE_BUTTON_LEFT);
+    }
     void Update();
     void Draw();
 
